@@ -1,0 +1,87 @@
+# Workflow hygiene check (CalmCI Lite)
+# -----------------------------------------------------------------------------
+# What to set
+#   Nothing. Copy this file to .github/workflows/workflow-hygiene.yml.
+#
+# What it does
+#   Fails the pull request if any workflow in this repository
+#     (1) references an action or reusable workflow that is not pinned to a
+#         full 40-character commit SHA (local ./ paths and docker:// refs are
+#         skipped), or
+#     (2) has no top-level `permissions:` block.
+#
+# Why it looks like this
+#   - A pinned SHA cannot be moved by the action's author; a floating tag can.
+#   - The check is plain bash + grep, so there is nothing extra to trust.
+#   - The job is read-only (permissions: contents: read).
+#
+# Limits
+#   It reads `uses:` lines with a simple pattern. It will not understand unusual
+#   YAML layouts (flow-style maps, anchors). It is a guard rail, not a substitute
+#   for review or a full scanner such as actionlint or zizmor.
+# -----------------------------------------------------------------------------
+
+name: Workflow hygiene
+
+on:
+  pull_request:
+
+concurrency:
+  group: hygiene-${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  workflow-hygiene:
+    name: Workflow hygiene
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the repository
+        # actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Require SHA-pinned uses and explicit permissions
+        run: |
+          set -euo pipefail
+
+          if [ ! -d .github/workflows ]; then
+            echo "No .github/workflows directory; nothing to check."
+            exit 0
+          fi
+
+          failures=0
+
+          mapfile -t files < <(find .github/workflows -type f \( -name '*.yml' -o -name '*.yaml' \) | sort)
+
+          for file in "${files[@]}"; do
+            # 1) Every non-local `uses:` must end in @<40 hex chars>.
+            while IFS= read -r hit; do
+              line_no="${hit%%:*}"
+              text="${hit#*:}"
+              ref="$(printf '%s' "$text" | sed -E 's/^[[:space:]-]*uses:[[:space:]]*//; s/[[:space:]]+#.*$//; s/^["'"'"']//; s/["'"'"']$//')"
+              case "$ref" in
+                ./*|docker://*) continue ;;
+              esac
+              if ! printf '%s' "$ref" | grep -Eq '@[0-9a-f]{40}$'; then
+                echo "::error file=${file},line=${line_no}::Not pinned to a full commit SHA: ${ref}"
+                failures=$((failures + 1))
+              fi
+            done < <(grep -nE '^[[:space:]-]*uses:[[:space:]]*' "$file" || true)
+
+            # 2) A top-level permissions block must exist.
+            if ! grep -qE '^permissions:' "$file"; then
+              echo "::error file=${file}::No top-level 'permissions:' block (default token permissions may be broad)."
+              failures=$((failures + 1))
+            fi
+          done
+
+          if [ "$failures" -gt 0 ]; then
+            echo "$failures problem(s) found." >&2
+            exit 1
+          fi
+          echo "All ${#files[@]} workflow file(s) passed."

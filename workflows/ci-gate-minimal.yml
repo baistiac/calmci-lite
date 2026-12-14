@@ -1,0 +1,133 @@
+# Minimal "CI gate" for path-filtered jobs (CalmCI Lite)
+# -----------------------------------------------------------------------------
+# The problem
+#   You path-filter a job (say `ci-web`) and mark it as a required check. A pull
+#   request that only touches another folder skips `ci-web`. A skipped required
+#   check never reports success, so the PR cannot be merged.
+#
+# The fix in this file
+#   One job, `CI gate`, always runs (if: always()). It passes when every
+#   selected job succeeded or was correctly skipped, and fails when one failed
+#   or was cancelled. In branch protection or a ruleset, require ONLY "CI gate".
+#
+# What to set
+#   1. Edit the two `case` patterns in "Detect changed areas" to match your folders.
+#   2. Replace the two placeholder `run:` commands in ci-web / ci-api.
+#   3. Require only the job named "CI gate".
+#
+# Limits of this lite version
+#   Two fixed areas, placeholder steps, no reusable-workflow wiring.
+# -----------------------------------------------------------------------------
+
+name: CI (minimal gate)
+
+on:
+  pull_request:
+
+concurrency:
+  group: ci-gate-${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: Detect changed areas
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      web: ${{ steps.detect.outputs.web }}
+      api: ${{ steps.detect.outputs.api }}
+    steps:
+      - name: Check out the repository
+        # actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+
+      - name: Detect changed areas
+        id: detect
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          web=false
+          api=false
+          while IFS= read -r file; do
+            case "$file" in
+              .github/workflows/*) web=true; api=true ;;
+              apps/web/*) web=true ;;
+              apps/api/*) api=true ;;
+            esac
+          done < <(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
+          echo "web=$web" >> "$GITHUB_OUTPUT"
+          echo "api=$api" >> "$GITHUB_OUTPUT"
+
+  ci-web:
+    name: ci-web
+    needs: changes
+    if: ${{ needs.changes.outputs.web == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the repository
+        # actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Placeholder for the web checks
+        run: echo "Replace this with your web lint / test / build commands"
+
+  ci-api:
+    name: ci-api
+    needs: changes
+    if: ${{ needs.changes.outputs.api == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the repository
+        # actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Placeholder for the api checks
+        run: echo "Replace this with your api lint / test / build commands"
+
+  ci-gate:
+    name: CI gate
+    # always() is required: if ci-web is skipped, a bare "needs: ci-web"
+    # would skip this job too, and branch protection would wait forever.
+    if: always()
+    needs:
+      - changes
+      - ci-web
+      - ci-api
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Pass only when selected jobs succeeded or were skipped
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          WEB_RESULT: ${{ needs.ci-web.result }}
+          API_RESULT: ${{ needs.ci-api.result }}
+        run: |
+          set -euo pipefail
+          echo "changes=$CHANGES_RESULT web=$WEB_RESULT api=$API_RESULT"
+          for result in "$CHANGES_RESULT" "$WEB_RESULT" "$API_RESULT"; do
+            case "$result" in
+              success|skipped) ;;
+              *) echo "A required job did not succeed: $result" >&2; exit 1 ;;
+            esac
+          done
+          # The changes job must have succeeded; a skipped detection is a failure.
+          if [ "$CHANGES_RESULT" != "success" ]; then
+            echo "Change detection did not run successfully." >&2
+            exit 1
+          fi
+          echo "CI gate passed."
