@@ -59,6 +59,12 @@ Use the SHA from the `^{}` line if present (annotated tag), otherwise the first 
 - **`ci-gate-minimal.yml`**: Covers two fixed areas (`web` and `api`) with placeholder steps, triggers on `pull_request` only, uses `fetch-depth: 0` (which adds clone time on large histories), and has no `workflow_call` reusable-workflow wiring. Enforcing `CI gate` as a required check via branch protection or rulesets requires a public repository or a paid GitHub plan for private repositories.
 - **No warranty**: Review and test both files in your own repository before relying on them.
 
+## Related
+
+- [calmci-speedup-examples](https://github.com/baistiac/calmci-speedup-examples): free example workflows for caching, path filters (with the same always-running gate), matrix trimming and Docker builds.
+- [PinLens](https://marketplace.visualstudio.com/items?itemName=baistiac.pinlens): free VS Code extension that makes SHA-pinned actions readable.
+- [GitHub Actions CI Speed-Up Guide](https://buy.polar.sh/polar_cl_fWhAqV3aN3KGwGvwAwUsbLN0ns5hgoR3BOMFu05EHAS?utm_source=github&utm_medium=readme&utm_campaign=speedup-guide&utm_content=readme) (US$7, paid; disclosure: I wrote it and sell it) explains the speed-up examples.
+
 ## Full paid pack
 
 If you want the complete setup, the **CalmCI Reusable GitHub Actions Workflow Pack** (US$19, one-time) adds 10 full commented templates — reusable Node.js, Python, and Go CI workflows, Docker build/push to GHCR, monorepo path filters wired to reusable workflows, tag releases with `SHA256SUMS`, AWS OIDC deploy (with dry-run mode), Terraform plan/apply, and the full security baseline with dependency review — plus example callers, full documentation, and a verification test-repo script: https://baistiac.github.io/calmci-site/?utm_source=github&utm_medium=repo&utm_campaign=calmci-lite&utm_content=lite-readme
